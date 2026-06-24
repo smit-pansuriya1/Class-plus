@@ -21,24 +21,28 @@ export function modeForRole(role) {
   return role === "tutor" ? MODES.SEND_AND_RECV : AUDIENCE_MODE;
 }
 
-// PubSub topics used for the raise-hand / change-mode handshake.
-export const RAISE_HAND_TOPIC = "RAISE_HAND";
-export const changeModeTopic = (participantId) => `CHANGE_MODE_${participantId}`;
+// Raise-hand → accept/reject flow (canonical "Flow A" contract). Four PubSub
+// channels carrying plain-string payloads, wire-compatible across clients:
+//   raiseHand        student → "<studentId>"            (I want the stage)
+//   lowerHand        student → "<studentId>"            (cancel my request)
+//   handResponse     tutor   → "accept:<id>"/"reject:<id>" (broadcast, targeted)
+//   removeFromStage  tutor   → "<studentId>"            (get off stage)
+export const TOPICS = {
+  RAISE_HAND: "raiseHand",
+  LOWER_HAND: "lowerHand",
+  HAND_RESPONSE: "handResponse",
+  REMOVE_FROM_STAGE: "removeFromStage",
+};
 
-// PubSub messages must be strings. Payloads are JSON-encoded on publish; this
-// decodes them safely on receipt (tolerating already-parsed objects).
-export function parseMessage(message) {
-  if (message == null) {
-    return null;
+// handResponse payload is "verb:target" — parsed like Kotlin's
+// split(":", limit = 2): everything after the first colon is the target id.
+export function parseHandResponse(payload) {
+  const text = String(payload || "");
+  const idx = text.indexOf(":");
+
+  if (idx < 0) {
+    return { verb: "", target: "" };
   }
 
-  if (typeof message === "object") {
-    return message;
-  }
-
-  try {
-    return JSON.parse(message);
-  } catch (error) {
-    return null;
-  }
+  return { verb: text.slice(0, idx), target: text.slice(idx + 1) };
 }

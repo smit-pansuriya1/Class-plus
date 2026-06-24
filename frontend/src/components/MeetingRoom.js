@@ -10,9 +10,8 @@ import { useState } from "react";
 import {
   AUDIENCE_MODE,
   MODES,
-  RAISE_HAND_TOPIC,
-  changeModeTopic,
-  parseMessage,
+  TOPICS,
+  parseHandResponse,
 } from "../constants";
 import ChatPanel from "./ChatPanel";
 import Controls from "./Controls";
@@ -36,40 +35,39 @@ function StageTile({ participantId }) {
   return <ParticipantTile participantId={participantId} />;
 }
 
-// One row in the tutor's panel. Binds a publisher to the student's personal
-// change-mode topic so the tutor can promote (SEND_AND_RECV) or demote
-// (SIGNALLING_ONLY) that specific participant.
-function StudentModeRow({ participantId, name, variant, onResolve }) {
-  const { publish } = usePubSub(changeModeTopic(participantId));
-
-  const promote = () => {
-    publish(JSON.stringify({ mode: MODES.SEND_AND_RECV }), { persist: false });
-    onResolve(participantId, "active");
-  };
-
-  const demote = () => {
-    publish(JSON.stringify({ mode: AUDIENCE_MODE }), { persist: false });
-    onResolve(participantId, "removed");
-  };
+// One row in the tutor's panel. The raiseHand payload only carries the student
+// id, so the display name is resolved from the participant here. Actions just
+// invoke the parent, which publishes on the shared broadcast channels.
+function StudentModeRow({ participantId, variant, onAccept, onReject, onRemove }) {
+  const { displayName } = useParticipant(participantId);
 
   return (
     <li className="request-row">
-      <span className="request-name">{name || "Student"}</span>
+      <span className="request-name">{displayName || participantId}</span>
       {variant === "pending" ? (
         <div className="request-actions">
-          <button type="button" className="request-accept" onClick={promote}>
+          <button
+            type="button"
+            className="request-accept"
+            onClick={() => onAccept(participantId)}
+          >
             <Check size={16} /> Accept
           </button>
           <button
             type="button"
             className="request-dismiss"
-            onClick={() => onResolve(participantId, "dismissed")}
+            onClick={() => onReject(participantId)}
+            title="Reject"
           >
             <X size={16} />
           </button>
         </div>
       ) : (
-        <button type="button" className="request-remove" onClick={demote}>
+        <button
+          type="button"
+          className="request-remove"
+          onClick={() => onRemove(participantId)}
+        >
           <UserMinus size={16} /> Remove
         </button>
       )}
@@ -84,8 +82,9 @@ function MeetingSurface({ roomId, role, audienceMode, onMeetingEnd }) {
     role === "tutor" ? MODES.SEND_AND_RECV : audienceMode
   );
   const [handRaised, setHandRaised] = useState(false);
-  const [requests, setRequests] = useState([]); // tutor: pending raise-hands
-  const [active, setActive] = useState([]); // tutor: promoted students
+  const [notice, setNotice] = useState(""); // student: transient message (e.g. rejected)
+  const [pendingHands, setPendingHands] = useState([]); // tutor: ids with hands up
+  const [active, setActive] = useState([]); // tutor: promoted (on-stage) ids
   const [activePanel, setActivePanel] = useState(null); // "chat" | "webhooks" | null
 
   const isTutor = role === "tutor";
@@ -125,88 +124,99 @@ function MeetingSurface({ roomId, role, audienceMode, onMeetingEnd }) {
   });
 
   const localParticipantId = meeting.localParticipant?.id;
-  const localName = meeting.localParticipant?.displayName;
 
-  // Shared raise-hand topic: students publish, the tutor listens.
-  // PubSub messages must be strings, so payloads are JSON-encoded.
-  const { publish: publishRaiseHand } = usePubSub(RAISE_HAND_TOPIC, {
-    onMessageReceived: ({ message }) => {
-      const payload = parseMessage(message);
+  const downgradeToAudience = () => {
+    meeting.changeMode(audienceMode);
+    setLocalMode(audienceMode);
+    meeting.disableWebcam?.();
+    meeting.muteMic?.();
+    meeting.disableScreenShare?.();
+  };
 
-      if (!isTutor || !payload?.participantId) {
+  // --- Flow A: four plain-string PubSub channels (no JSON) -------------------
+
+  // raiseHand: student publishes its own id; the tutor tracks pending hands.
+  const { publish: publishRaiseHand } = usePubSub(TOPICS.RAISE_HAND, {
+    onMessageReceived: ({ message, senderId }) => {
+      const id = message || senderId;
+      if (!isTutor || !id) {
         return;
       }
-
-      setRequests((prev) =>
-        prev.some((req) => req.participantId === payload.participantId) ||
-        active.some((stu) => stu.participantId === payload.participantId)
-          ? prev
-          : [...prev, { participantId: payload.participantId, name: payload.name }]
-      );
+      setPendingHands((prev) => (prev.includes(id) ? prev : [...prev, id]));
     },
   });
 
-  // Each participant listens on its own topic for tutor-issued mode changes.
-  // Note: don't gate on the current mode here — the usePubSub callback closes
-  // over a stale localMode, which would make a demote back to the audience mode
-  // (after a promote) look like a no-op. changeMode is safe to call idempotently.
-  usePubSub(changeModeTopic(localParticipantId), {
-    onMessageReceived: ({ message }) => {
-      const requested = parseMessage(message)?.mode;
+  // lowerHand: student cancels its request; the tutor drops it from pending.
+  const { publish: publishLowerHand } = usePubSub(TOPICS.LOWER_HAND, {
+    onMessageReceived: ({ message, senderId }) => {
+      const id = message || senderId;
+      if (!isTutor || !id) {
+        return;
+      }
+      setPendingHands((prev) => prev.filter((x) => x !== id));
+    },
+  });
 
-      if (!requested) {
+  // handResponse: tutor broadcasts "accept:<id>"/"reject:<id>"; each student
+  // reacts only to the response addressed to it.
+  const { publish: publishHandResponse } = usePubSub(TOPICS.HAND_RESPONSE, {
+    onMessageReceived: ({ message }) => {
+      const { verb, target } = parseHandResponse(message);
+      if (target !== localParticipantId) {
         return;
       }
 
-      // Promote → SEND_AND_RECV; any demote returns this participant to its own
-      // audience mode (HLS = SIGNALLING_ONLY, zero-lag = RECV_ONLY).
-      const nextMode =
-        requested === MODES.SEND_AND_RECV ? MODES.SEND_AND_RECV : audienceMode;
-
-      meeting.changeMode(nextMode);
-      setLocalMode(nextMode);
       setHandRaised(false);
 
-      if (nextMode !== MODES.SEND_AND_RECV) {
-        meeting.disableWebcam?.();
-        meeting.muteMic?.();
-        meeting.disableScreenShare?.();
+      if (verb === "accept") {
+        meeting.changeMode(MODES.SEND_AND_RECV);
+        setLocalMode(MODES.SEND_AND_RECV);
+      } else if (verb === "reject") {
+        setNotice("The tutor declined your request.");
+        window.setTimeout(() => setNotice(""), 4000);
       }
     },
   });
 
+  // removeFromStage: tutor publishes the id; that on-stage student downgrades.
+  const { publish: publishRemoveFromStage } = usePubSub(TOPICS.REMOVE_FROM_STAGE, {
+    onMessageReceived: ({ message }) => {
+      if (message === localParticipantId) {
+        downgradeToAudience();
+      }
+    },
+  });
+
+  // Student raise/lower (the control button toggles between the two).
   const handleRaiseHand = () => {
     if (!localParticipantId) {
       return;
     }
 
-    publishRaiseHand(
-      JSON.stringify({ participantId: localParticipantId, name: localName }),
-      { persist: false }
-    );
-    setHandRaised(true);
+    if (handRaised) {
+      publishLowerHand(localParticipantId, { persist: false });
+      setHandRaised(false);
+    } else {
+      publishRaiseHand(localParticipantId, { persist: false });
+      setHandRaised(true);
+    }
   };
 
-  const resolveRequest = (participantId, outcome) => {
-    setRequests((prev) => {
-      const target = prev.find((req) => req.participantId === participantId);
+  // Tutor intents.
+  const acceptHand = (id) => {
+    publishHandResponse(`accept:${id}`, { persist: false });
+    setPendingHands((prev) => prev.filter((x) => x !== id));
+    setActive((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
 
-      if (outcome === "active" && target) {
-        setActive((current) =>
-          current.some((stu) => stu.participantId === participantId)
-            ? current
-            : [...current, target]
-        );
-      }
+  const rejectHand = (id) => {
+    publishHandResponse(`reject:${id}`, { persist: false });
+    setPendingHands((prev) => prev.filter((x) => x !== id));
+  };
 
-      return prev.filter((req) => req.participantId !== participantId);
-    });
-
-    if (outcome === "removed") {
-      setActive((current) =>
-        current.filter((stu) => stu.participantId !== participantId)
-      );
-    }
+  const removeFromStage = (id) => {
+    publishRemoveFromStage(id, { persist: false });
+    setActive((prev) => prev.filter((x) => x !== id));
   };
 
   const copyRoomId = async () => {
@@ -258,21 +268,21 @@ function MeetingSurface({ roomId, role, audienceMode, onMeetingEnd }) {
 
       {showGrid && presenterId ? <PresenterView presenterId={presenterId} /> : null}
 
-      {isTutor && (requests.length > 0 || active.length > 0) ? (
+      {isTutor && (pendingHands.length > 0 || active.length > 0) ? (
         <aside className="request-panel" aria-label="Raise-hand requests">
-          {requests.length > 0 ? (
+          {pendingHands.length > 0 ? (
             <div className="request-group">
               <h2>
                 <Hand size={16} /> Requests
               </h2>
               <ul>
-                {requests.map((req) => (
+                {pendingHands.map((id) => (
                   <StudentModeRow
-                    key={req.participantId}
-                    participantId={req.participantId}
-                    name={req.name}
+                    key={id}
+                    participantId={id}
                     variant="pending"
-                    onResolve={resolveRequest}
+                    onAccept={acceptHand}
+                    onReject={rejectHand}
                   />
                 ))}
               </ul>
@@ -283,13 +293,12 @@ function MeetingSurface({ roomId, role, audienceMode, onMeetingEnd }) {
             <div className="request-group">
               <h2>On stage</h2>
               <ul>
-                {active.map((stu) => (
+                {active.map((id) => (
                   <StudentModeRow
-                    key={stu.participantId}
-                    participantId={stu.participantId}
-                    name={stu.name}
+                    key={id}
+                    participantId={id}
                     variant="active"
-                    onResolve={resolveRequest}
+                    onRemove={removeFromStage}
                   />
                 ))}
               </ul>
@@ -319,6 +328,7 @@ function MeetingSurface({ roomId, role, audienceMode, onMeetingEnd }) {
       ) : null} */}
 
       {copied ? <div className="toast">Room ID copied</div> : null}
+      {notice ? <div className="toast">{notice}</div> : null}
 
       <Controls
         roomId={roomId}
@@ -350,7 +360,7 @@ export default function MeetingRoom({
   return (
     <MeetingProvider
       config={{
-        meetingId: roomId,
+        meetingId: "v7q3-qrmd-vqym",
         participantId,
         micEnabled: false,
         webcamEnabled: false,
@@ -363,9 +373,9 @@ export default function MeetingRoom({
         },
         multiStream: true,
         debugMode: true,
-        signalingBaseUrl: "api.classplus-prod.videosdk.live",
+        signalingBaseUrl: "api.classplus-dev.videosdk.live",
       }}
-      token={token}
+      token="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhcGlrZXkiOiIxNTY5MThmNy04YTQ1LTRhYzgtODU0MS1hNGExNmZjNGNlNTgiLCJwZXJtaXNzaW9ucyI6WyJhbGxvd19qb2luIl0sImlhdCI6MTc4MjIyMTkxNSwiZXhwIjoxNzg0ODEzOTE1fQ.rS4ENtMkte_rjP_bz6Nb3M_w5MQUtG4faO4JqFTy_9o"
       joinWithoutUserInteraction
     >
       <MeetingSurface

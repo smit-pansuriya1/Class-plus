@@ -94,15 +94,24 @@ An optional separate Express app (port 9000) that receives VideoSDK webhooks and
 
 Tutors join `SEND_AND_RECV`. A student's pre-promotion mode is chosen in the lobby and passed as `audienceMode` to `MeetingRoom`: **HLS** (`SIGNALLING_ONLY` — no WebRTC media, watches the backend's auto-started HLS broadcast via `components/HlsPlayer.js`) or **zero-lag** (`RECV_ONLY` — receives the tutor's live WebRTC). `MeetingSurface` renders `HlsPlayer` only when `localMode === SIGNALLING_ONLY`; otherwise it renders the WebRTC grid (`showGrid`). The local self-tile shows only when `isOnStage` (`SEND_AND_RECV`), so audience members never see their own tile in either mode. Promotion is a PubSub handshake:
 
-1. A student publishes `{ participantId, name }` on `RAISE_HAND` (`Controls` raise-hand button).
-2. The tutor listens on `RAISE_HAND`, lists pending requests, and per-student publishes on `CHANGE_MODE_<participantId>` — `SEND_AND_RECV` to promote, a non-`SEND_AND_RECV` value to demote (`StudentModeRow`).
-3. Each participant subscribes to its own `CHANGE_MODE_<localId>` topic. `SEND_AND_RECV` promotes (switch to grid, mic-only for students); **any other value demotes the participant back to its own `audienceMode`** (HLS or zero-lag — the tutor needn't know which), disabling its media.
+This uses the canonical **"Flow A" contract** — four PubSub channels with plain-string payloads (`TOPICS` in `constants.js`), wire-compatible with the Android/iOS clients:
+
+| Channel | Published by | Payload | Meaning |
+|---|---|---|---|
+| `raiseHand` | student | `<studentId>` | request the stage |
+| `lowerHand` | student | `<studentId>` | cancel request |
+| `handResponse` | tutor | `accept:<id>` / `reject:<id>` | answer (broadcast, each student filters on target) |
+| `removeFromStage` | tutor | `<studentId>` | get off stage |
+
+1. The raise-hand button toggles: publish `raiseHand` (own id) or `lowerHand` to cancel.
+2. The tutor tracks `pendingHands` (ids) from `raiseHand`/`lowerHand`; **Accept** publishes `handResponse` `accept:<id>` (and locally adds to `active`), **Reject** publishes `reject:<id>`, **Remove** publishes the plain `<id>` on `removeFromStage`.
+3. A student reacts to `handResponse` only when `parseHandResponse(payload).target === localId`: `accept` → `changeMode(SEND_AND_RECV)` (grid, mic-only); `reject` → toast, stay audience. On `removeFromStage` matching its id, the on-stage student downgrades to **its own `audienceMode`** (HLS or zero-lag — the tutor needn't know which) and disables media.
 
 Three gotchas, all already handled — replicate them in new code:
 
-- **Audience participants still appear in `meeting.participants`.** They're in the map but produce no media, so the tutor's grid filters them via `StageTile` (renders a tile only when `useParticipant().mode === SEND_AND_RECV`). Without this, audience members show as empty avatar tiles on the tutor's stage.
-- **`changeMode` only affects the local participant**, so promotion/demotion must be relayed over PubSub, never called on a remote participant.
-- **PubSub messages must be strings.** Publish with `JSON.stringify(...)` and decode with `parseMessage()` (`constants.js`). Passing an object to `publish()` throws `"message" can only be string`.
+- **Audience participants still appear in `meeting.participants`.** They're in the map but produce no media, so the tutor's grid filters them via `StageTile` (renders a tile only when `useParticipant().mode === SEND_AND_RECV`). Without this, audience members show as empty avatar tiles on the tutor's stage. (The tutor's request rows also resolve names via `useParticipant`, since `raiseHand` carries only the id.)
+- **`changeMode` only affects the local participant**, so accept/remove must be relayed over PubSub, never called on a remote participant.
+- **PubSub messages must be strings.** Flow A uses plain colon-delimited strings (`accept:<id>`) — parse with `parseHandResponse()`. Passing an object to `publish()` throws `"message" can only be string`.
 
 Known HLS behavior: VideoSDK's HLS shows a `"{host} is away"` waiting screen until its compositor registers an active `SEND_AND_RECV` host, and the broadcast runs several seconds behind real time. For low-latency live viewing instead, set `AUDIENCE_MODE = MODES.RECV_ONLY` (students then watch live WebRTC in the grid; scales to ~hundreds rather than thousands).
 

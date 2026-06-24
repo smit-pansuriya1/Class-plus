@@ -111,9 +111,8 @@ export default function Controls({
           type="button"
           className={`control-button raise-hand ${handRaised ? "active" : ""}`}
           onClick={onRaiseHand}
-          disabled={handRaised}
-          title={handRaised ? "Waiting for tutor" : "Raise hand to speak"}
-          aria-label={handRaised ? "Waiting for tutor" : "Raise hand to speak"}
+          title={handRaised ? "Lower hand (cancel request)" : "Raise hand to speak"}
+          aria-label={handRaised ? "Lower hand (cancel request)" : "Raise hand to speak"}
         >
           <Hand size={20} />
         </button>
