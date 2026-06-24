@@ -1,0 +1,149 @@
+# Class Pluss — all-in-one Kubernetes manifest (default namespace).
+# Backend + frontend Deployments and Services. All backend env is inline below.
+#
+# Before applying, edit:
+#   - both `image:` values (point to your registry)
+#   - the backend env values (VideoSDK keys, public URLs)
+#   - build the frontend image with REACT_APP_BACKEND_URL (build-time, see note)
+#
+#   kubectl apply -f deployment.yaml
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  # Keep at 1: the backend holds in-memory state (tutor-left timers, ended
+  # sessions, live SSE connections) that is not shared across pods.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: your-registry.example.com/class-pluss-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            # --- VideoSDK credentials (secret values — replace these) ---
+            - name: VIDEOSDK_API_KEY
+              value: "your_api_key_here"
+            - name: VIDEOSDK_SECRET
+              value: "your_secret_here"
+            # --- Server config ---
+            - name: PORT
+              value: "8000"
+            # Public URL of the frontend (CORS allowlist) — match the app host.
+            - name: FRONTEND_ORIGIN
+              value: "https://app.example.com"
+            # Public URL VideoSDK posts webhooks to (this backend + /webhook).
+            - name: WEBHOOK_URL
+              value: "https://api.example.com/webhook"
+            # Grace period (ms) before auto-ending after the tutor leaves.
+            - name: TUTOR_LEFT_TIMEOUT_MS
+              value: "600000"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  replicas: 2 # stateless — safe to scale
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+        - name: frontend
+          # REACT_APP_BACKEND_URL is baked into the bundle at BUILD time, so it is
+          # not a runtime env here. Build with:
+          #   docker build --build-arg REACT_APP_BACKEND_URL=https://api.example.com \
+          #     -t your-registry.example.com/class-pluss-frontend:latest ./frontend
+          image: your-registry.example.com/class-pluss-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+  type: ClusterIP

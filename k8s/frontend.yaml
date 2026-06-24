@@ -1,0 +1,61 @@
+# Frontend: Deployment + Service (static nginx image).
+# NOTE: REACT_APP_BACKEND_URL is baked into the bundle at image BUILD time, so it
+# is NOT set here. Build the image with the public backend URL:
+#   docker build --build-arg REACT_APP_BACKEND_URL=https://api.example.com \
+#     -t your-registry.example.com/class-pluss-frontend:latest ./frontend
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: class-pluss
+  labels:
+    app: frontend
+spec:
+  replicas: 2 # stateless — safe to scale
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: your-registry.example.com/class-pluss-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: class-pluss
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+  type: ClusterIP

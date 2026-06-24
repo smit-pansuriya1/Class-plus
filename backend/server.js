@@ -213,10 +213,10 @@ function getWebhookParticipantId(data = {}) {
 function getWebhookParticipantName(data = {}) {
   return normalizeWebhookValue(
     data.participantName ||
-      data.name ||
-      data.participant?.displayName ||
-      data.participant?.name ||
-      data.displayName
+    data.name ||
+    data.participant?.displayName ||
+    data.participant?.name ||
+    data.displayName
   );
 }
 

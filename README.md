@@ -63,6 +63,28 @@ npm run dev:frontend
 
 The frontend runs on `http://localhost:3000`; the backend runs on `http://localhost:8000`.
 
+## Deploy with Docker
+
+Each service has a `Dockerfile` (backend: Node; frontend: build + nginx), and `docker-compose.yml`
+runs both together.
+
+```bash
+cp backend/.env.example backend/.env   # fill VIDEOSDK_API_KEY / SECRET / WEBHOOK_URL
+cp .env.example .env                   # set REACT_APP_BACKEND_URL (browser-reachable backend URL)
+docker compose up --build
+```
+
+Frontend → `http://localhost:3000`, backend → `http://localhost:8000`.
+
+Environment wiring:
+- **Backend** reads `backend/.env` at runtime (`env_file` in compose) — VideoSDK secrets, `WEBHOOK_URL`,
+  `FRONTEND_ORIGIN`, `TUTOR_LEFT_TIMEOUT_MS`.
+- **Frontend** bakes `REACT_APP_BACKEND_URL` in at **build time** (CRA limitation), sourced from the
+  root `.env` as a compose build arg. Change it → rebuild (`docker compose up --build`).
+
+Both `.env` files are gitignored, so provide them on the deployment host (copy from the `.env.example`
+files). To build the images individually instead, see the comments in each `Dockerfile`.
+
 ## Using the app
 
 1. **Create** is tutor-only (the tab forces the tutor role). **Join** lets you pick **Student** or

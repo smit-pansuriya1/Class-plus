@@ -1,0 +1,82 @@
+# Backend: ConfigMap (non-secret env) + Deployment + Service.
+# Secrets come from the `videosdk-credentials` Secret (see secret.example.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: class-pluss
+data:
+  PORT: "8000"
+  # Public URL of the frontend (CORS allowlist). Must match the frontend host.
+  FRONTEND_ORIGIN: "https://app.example.com"
+  # Public URL VideoSDK posts webhooks to (this backend's ingress + /webhook).
+  WEBHOOK_URL: "https://api.example.com/webhook"
+  # Grace period (ms) before the session auto-ends after the tutor leaves.
+  TUTOR_LEFT_TIMEOUT_MS: "600000"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: class-pluss
+  labels:
+    app: backend
+spec:
+  # IMPORTANT: keep at 1. The backend holds in-memory state (tutor-left timers,
+  # endedSessions, and live SSE client connections) that is NOT shared across
+  # pods. Scaling >1 would split timers/streams and break the auto-end + feeds.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: your-registry.example.com/class-pluss-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: backend-config
+            - secretRef:
+                name: videosdk-credentials
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: class-pluss
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000
+  type: ClusterIP

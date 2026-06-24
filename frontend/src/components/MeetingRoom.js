@@ -360,7 +360,7 @@ export default function MeetingRoom({
   return (
     <MeetingProvider
       config={{
-        meetingId: "v7q3-qrmd-vqym",
+        meetingId: roomId,
         participantId,
         micEnabled: false,
         webcamEnabled: false,
@@ -373,9 +373,9 @@ export default function MeetingRoom({
         },
         multiStream: true,
         debugMode: true,
-        signalingBaseUrl: "api.classplus-dev.videosdk.live",
+        signalingBaseUrl: "api.classplus-prod.videosdk.live",
       }}
-      token="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhcGlrZXkiOiIxNTY5MThmNy04YTQ1LTRhYzgtODU0MS1hNGExNmZjNGNlNTgiLCJwZXJtaXNzaW9ucyI6WyJhbGxvd19qb2luIl0sImlhdCI6MTc4MjIyMTkxNSwiZXhwIjoxNzg0ODEzOTE1fQ.rS4ENtMkte_rjP_bz6Nb3M_w5MQUtG4faO4JqFTy_9o"
+      token={token}
       joinWithoutUserInteraction
     >
       <MeetingSurface

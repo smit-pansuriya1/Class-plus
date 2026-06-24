@@ -1,0 +1,64 @@
+# Ingress (nginx). Two hosts: the app (frontend) and the API (backend).
+# The backend is exposed publicly because the browser calls it directly
+# (REACT_APP_BACKEND_URL) and consumes its SSE streams.
+#
+# Replace the hosts with your domains and ensure they match:
+#   frontend image build arg REACT_APP_BACKEND_URL  ->  api host below
+#   backend ConfigMap FRONTEND_ORIGIN               ->  app host below
+#   backend ConfigMap WEBHOOK_URL                   ->  api host + /webhook
+#
+# TLS: uncomment the tls blocks and add cert-manager (or your own certs).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  namespace: class-pluss
+  annotations:
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  # tls:
+  #   - hosts: ["app.example.com"]
+  #     secretName: frontend-tls
+  rules:
+    - host: app.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: backend
+  namespace: class-pluss
+  annotations:
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # SSE streams (/tutor-timer/stream, /webhook-events/stream): disable response
+    # buffering and use long timeouts so events flush immediately and don't drop.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  # tls:
+  #   - hosts: ["api.example.com"]
+  #     secretName: backend-tls
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 80

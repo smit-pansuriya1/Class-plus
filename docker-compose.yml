@@ -1,0 +1,41 @@
+# Deploys both services together.
+#
+# Before first run:
+#   cp backend/.env.example backend/.env     # fill VIDEOSDK_API_KEY / SECRET / WEBHOOK_URL
+#   cp .env.example .env                     # set REACT_APP_BACKEND_URL for the browser
+#   docker compose up --build
+#
+# Frontend → http://localhost:3000   Backend → http://localhost:8000
+services:
+  backend:
+    build: ./backend
+    image: class-pluss-backend
+    # Runtime env (VideoSDK secrets, webhook URL, CORS origin, timeout) is loaded
+    # from backend/.env — keep that file out of git.
+    env_file:
+      - ./backend/.env
+    environment:
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # REACT_APP_* is baked into the bundle at build time, so it comes from a
+        # build arg (sourced from the root .env), not a runtime env file. It must
+        # be a URL the browser can reach — not the docker-internal "backend" name.
+        REACT_APP_BACKEND_URL: ${REACT_APP_BACKEND_URL:-http://localhost:8000}
+    image: class-pluss-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
