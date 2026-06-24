@@ -1,0 +1,14 @@
+{
+  "name": "class-pluss-videosdk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VideoSDK backend and React frontend integration for live class sessions.",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend start",
+    "start:backend": "npm --prefix backend start",
+    "build:frontend": "npm --prefix frontend run build",
+    "install:all": "npm install --prefix backend && npm install --prefix frontend"
+  }
+}
+

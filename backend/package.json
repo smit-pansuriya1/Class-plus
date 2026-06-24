@@ -1,0 +1,22 @@
+{
+  "name": "class-pluss-videosdk-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Express backend for VideoSDK room creation, webhooks, and session lifecycle controls.",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "webhook": "node webhook-server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
