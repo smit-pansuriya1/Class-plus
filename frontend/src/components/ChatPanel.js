@@ -1,23 +1,18 @@
-import { useMeeting, usePubSub } from "@videosdk.live/react-sdk";
+import { useMeeting } from "@videosdk.live/react-sdk";
 import { Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useChat } from "./ChatProvider";
 
 export default function ChatPanel({ onClose }) {
-  const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const listRef = useRef(null);
 
   const { localParticipant } = useMeeting();
   const localId = localParticipant?.id;
 
-  const { publish } = usePubSub("CHAT", {
-    onMessageReceived: (message) => {
-      setMessages((prev) => [...prev, message]);
-    },
-    onOldMessagesReceived: (oldMessages) => {
-      setMessages(oldMessages);
-    },
-  });
+  // Messages + publish come from the always-mounted ChatProvider, so chat keeps
+  // working (and stays subscribed) whether this panel is open or not.
+  const { messages, publish } = useChat();
 
   // Keep the latest message in view.
   useEffect(() => {

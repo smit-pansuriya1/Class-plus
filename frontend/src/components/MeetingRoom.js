@@ -6,7 +6,7 @@ import {
   usePubSub,
 } from "@videosdk.live/react-sdk";
 import { Check, Copy, Hand, Radio, UserMinus, UsersRound, X } from "lucide-react";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   AUDIENCE_MODE,
   MODES,
@@ -14,6 +14,7 @@ import {
   parseHandResponse,
 } from "../constants";
 import ChatPanel from "./ChatPanel";
+import ChatProvider from "./ChatProvider";
 import Controls from "./Controls";
 import HlsPlayer from "./HlsPlayer";
 import ParticipantTile from "./ParticipantTile";
@@ -25,7 +26,7 @@ import TutorTimerBanner from "./TutorTimerBanner";
 // Only participants actively sending media (the tutor + promoted students)
 // belong on the stage. Audience members (RECV_ONLY / SIGNALLING_ONLY) still
 // appear in meeting.participants, so filter them out here.
-function StageTile({ participantId }) {
+const StageTile = memo(function StageTile({ participantId }) {
   const { mode } = useParticipant(participantId);
 
   if (mode && mode !== MODES.SEND_AND_RECV) {
@@ -33,7 +34,7 @@ function StageTile({ participantId }) {
   }
 
   return <ParticipantTile participantId={participantId} />;
-}
+});
 
 // One row in the tutor's panel. The raiseHand payload only carries the student
 // id, so the display name is resolved from the participant here. Actions just
@@ -264,6 +265,8 @@ function MeetingSurface({ roomId, role, audienceMode, onMeetingEnd }) {
         </div>
       </header>
 
+      <div className="meeting-body">
+        <div className="meeting-main">
       <TutorTimerBanner roomId={roomId} />
 
       {showGrid && presenterId ? <PresenterView presenterId={presenterId} /> : null}
@@ -320,12 +323,10 @@ function MeetingSurface({ roomId, role, audienceMode, onMeetingEnd }) {
       ) : (
         <HlsPlayer />
       )}
+        </div>
 
-      {activePanel === "chat" ? <ChatPanel onClose={() => setActivePanel(null)} /> : null}
-      {/* Webhook events panel hidden for now.
-      {activePanel === "webhooks" && isTutor ? (
-        <WebhookFeed onClose={() => setActivePanel(null)} />
-      ) : null} */}
+        {activePanel === "chat" ? <ChatPanel onClose={() => setActivePanel(null)} /> : null}
+      </div>
 
       {copied ? <div className="toast">Room ID copied</div> : null}
       {notice ? <div className="toast">{notice}</div> : null}
@@ -355,35 +356,38 @@ export default function MeetingRoom({
   audienceMode = AUDIENCE_MODE,
   onMeetingEnd,
 }) {
-  const joinMode = role === "tutor" ? MODES.SEND_AND_RECV : audienceMode;
+  // Stable config identity — a new object each render can make the SDK re-init
+  // (reconnect). Only rebuild when an input actually changes.
+  const config = useMemo(
+    () => ({
+      meetingId: roomId,
+      participantId,
+      micEnabled: false,
+      webcamEnabled: false,
+      name: displayName,
+      mode: role === "tutor" ? MODES.SEND_AND_RECV : audienceMode,
+      isTutor: role === "tutor",
+      metaData: {
+        role,
+        isTutor: role === "tutor",
+      },
+      multiStream: true,
+      debugMode: true,
+      signalingBaseUrl: "api.classplus-prod.videosdk.live",
+    }),
+    [roomId, participantId, displayName, role, audienceMode]
+  );
 
   return (
-    <MeetingProvider
-      config={{
-        meetingId: roomId,
-        participantId,
-        micEnabled: false,
-        webcamEnabled: false,
-        name: displayName,
-        mode: joinMode,
-        isTutor: role === "tutor",
-        metaData: {
-          role,
-          isTutor: role === "tutor",
-        },
-        multiStream: true,
-        debugMode: true,
-        signalingBaseUrl: "api.classplus-prod.videosdk.live",
-      }}
-      token={token}
-      joinWithoutUserInteraction
-    >
-      <MeetingSurface
-        roomId={roomId}
-        role={role}
-        audienceMode={audienceMode}
-        onMeetingEnd={onMeetingEnd}
-      />
+    <MeetingProvider config={config} token={token} joinWithoutUserInteraction>
+      <ChatProvider>
+        <MeetingSurface
+          roomId={roomId}
+          role={role}
+          audienceMode={audienceMode}
+          onMeetingEnd={onMeetingEnd}
+        />
+      </ChatProvider>
     </MeetingProvider>
   );
 }

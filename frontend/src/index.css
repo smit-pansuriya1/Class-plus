@@ -690,18 +690,48 @@ button:disabled {
   font-weight: 800;
 }
 
+/* The area between header and controls: main content + (optional) side panel. */
+.meeting-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+.meeting-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Side panel is a flex column that shrinks the main content (no overlap). */
 .side-panel {
-  position: fixed;
-  top: 0;
-  right: 0;
-  z-index: 6;
-  width: min(380px, 92vw);
-  height: 100vh;
+  flex: 0 0 360px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--paper);
   border-left: 1px solid var(--line);
-  box-shadow: var(--shadow);
+}
+
+/* On narrow screens, float it over the content as a drawer instead. */
+@media (max-width: 720px) {
+  .meeting-body {
+    flex-direction: column;
+  }
+
+  .side-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    flex: 0 0 auto;
+    width: min(360px, 92vw);
+    box-shadow: var(--shadow);
+  }
 }
 
 .side-panel-header {

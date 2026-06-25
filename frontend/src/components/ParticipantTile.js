@@ -1,8 +1,10 @@
 import { useParticipant, VideoPlayer } from "@videosdk.live/react-sdk";
 import { Mic, MicOff, Video, VideoOff } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 
-export default function ParticipantTile({ participantId }) {
+// Memoized so unrelated re-renders of the meeting surface (chat, timers,
+// raise-hand state) don't re-render the video element.
+function ParticipantTile({ participantId }) {
   const audioRef = useRef(null);
   const {
     displayName,
@@ -71,4 +73,6 @@ export default function ParticipantTile({ participantId }) {
     </article>
   );
 }
+
+export default memo(ParticipantTile);
 
