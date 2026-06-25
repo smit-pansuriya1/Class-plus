@@ -7,6 +7,7 @@ const jwt = require("jsonwebtoken");
 const app = express();
 const PORT = process.env.PORT || 8000;
 // const VIDEOSDK_API_BASE_URL = "https://api.videosdk.live";
+// const VIDEOSDK_API_BASE_URL = "https://api.classplus-dev.videosdk.live"; // dev
 const VIDEOSDK_API_BASE_URL = "https://api.classplus-prod.videosdk.live";
 const TUTOR_LEFT_TIMEOUT_MS = Number(process.env.TUTOR_LEFT_TIMEOUT_MS || 10 * 60 * 1000);
 const TUTOR_TIMER_INTERVAL_MS = 1000;
